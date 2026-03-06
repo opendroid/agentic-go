@@ -30,8 +30,12 @@ $ source .env
 # Build the application
 $ go build -o $GOPATH/bin/agentic-go
 $ go test -cover ./... # See test coverage
-go test -coverprofile=coverage.out ./... # Generate coverage profile
+$ go test -coverprofile=coverage.out ./... # Generate coverage profile
 $ go tool cover -html=coverage.out # Visualize coverage
+
+# go module updates
+$ go get -u ./...
+$ go mod tidy
 
 # Run the application
 $ agentic-go

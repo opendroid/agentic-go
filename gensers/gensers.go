@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"go.uber.org/fx"
+	"go.uber.org/zap"
 	"google.golang.org/adk/agent"
 	"google.golang.org/adk/agent/llmagent"
 	"google.golang.org/adk/cmd/launcher/adk"
@@ -25,8 +26,9 @@ var Module = fx.Module("agentic-go",
 		NewAgent,
 		NewConfig,
 		NewLauncher,
+		NewGensersService,
 	),
-	fx.Invoke(RunLauncher),
+	fx.Invoke(RegisterHooks),
 )
 
 // Launcher is an interface for the application launcher.
@@ -72,20 +74,40 @@ func NewLauncher() Launcher {
 	return full.NewLauncher()
 }
 
-// RunLauncher executes the launcher.
-func RunLauncher(lc fx.Lifecycle, l Launcher, config *adk.Config, ctx context.Context) {
-	// The launcher's Execute method blocks, so we can't easily hook it into OnStart/OnStop
-	// in the traditional way if it runs the server directly.
-	// However, looking at the original code, it just runs and blocks.
-	// For Fx, we typically want to run blocking code in a separate goroutine or
-	// use the lifecycle hooks if the library supports start/stop.
-	//
-	// Assuming l.Execute runs the server and blocks:
+// GensersService encapsulates the main application execution.
+type GensersService struct {
+	logger   *zap.Logger
+	launcher Launcher
+	config   *adk.Config
+	ctx      context.Context
+}
 
-	go func() {
-		if err := l.Execute(ctx, config, os.Args[1:]); err != nil {
-			// In a real app we might want to signal shutdown here
-			panic(err)
-		}
-	}()
+// NewGensersService creates a new GensersService.
+func NewGensersService(logger *zap.Logger, l Launcher, config *adk.Config, ctx context.Context) *GensersService {
+	return &GensersService{
+		logger:   logger,
+		launcher: l,
+		config:   config,
+		ctx:      ctx,
+	}
+}
+
+// RegisterHooks registers Fx lifecycle hooks for the GensersService.
+func RegisterHooks(lc fx.Lifecycle, s *GensersService) {
+	lc.Append(fx.Hook{
+		OnStart: func(_ context.Context) error {
+			s.logger.Info("Starting GensersService")
+			go func() {
+				if err := s.launcher.Execute(s.ctx, s.config, os.Args[1:]); err != nil {
+					s.logger.Error("Launcher failed", zap.Error(err))
+					panic(err)
+				}
+			}()
+			return nil
+		},
+		OnStop: func(_ context.Context) error {
+			s.logger.Info("Stopping GensersService")
+			return nil
+		},
+	})
 }
